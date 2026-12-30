@@ -21,6 +21,7 @@ import java.util.Arrays;
 import java.util.Collections;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.Timeout;
 
 import org.springframework.http.HttpMethod;
 
@@ -389,6 +390,48 @@ class CorsConfigurationTests {
 
 		config.setAllowedOriginPatterns(Collections.singletonList("https://*.specific.port.com:[8080,8081]"));
 		assertThat(config.checkOrigin("https://example.specific.port.com:1234")).isNull();
+
+		config.setAllowedOriginPatterns(Collections.singletonList("https://*.port.domain.com:[*]"));
+		assertThat(config.checkOrigin("https://example.port.domain.com:abc")).isNull();
+		assertThat(config.checkOrigin("https://example.port.domain.com:")).isNull();
+		assertThat(config.checkOrigin("https://example.other.com:8080")).isNull();
+	}
+
+	@Test
+	void checkOriginPatternWithMultipleWildcards() {
+		CorsConfiguration config = new CorsConfiguration();
+		config.addAllowedOriginPattern("https://*.a*.b*.domain.com");
+		assertThat(config.checkOrigin("https://x.ay.bz.domain.com")).isEqualTo("https://x.ay.bz.domain.com");
+		assertThat(config.checkOrigin("https://x.a.b.a.b.domain.com")).isEqualTo("https://x.a.b.a.b.domain.com");
+		assertThat(config.checkOrigin("https://.a.b.domain.com")).isEqualTo("https://.a.b.domain.com");
+		assertThat(config.checkOrigin("https://x.b.a.domain.com")).isNull();
+		assertThat(config.checkOrigin("https://x.ay.bz.domain.org")).isNull();
+
+		config.setAllowedOriginPatterns(Collections.singletonList("https://*ab*ba"));
+		assertThat(config.checkOrigin("https://xabba")).isEqualTo("https://xabba");
+		assertThat(config.checkOrigin("https://aba")).isNull();
+	}
+
+	@Test
+	@Timeout(value = 10, threadMode = Timeout.ThreadMode.SEPARATE_THREAD)
+	void checkOriginPatternWithManyWildcardsDoesNotBacktrack() {
+		String wildcards = "*a".repeat(16);
+		String host = "a".repeat(1000);
+
+		CorsConfiguration config = new CorsConfiguration();
+		config.addAllowedOriginPattern("https://" + wildcards + "*.com");
+		assertThat(config.checkOrigin("https://" + host + ".org")).isNull();
+		assertThat(config.checkOrigin("https://" + host + ".com")).isEqualTo("https://" + host + ".com");
+
+		config.setAllowedOriginPatterns(Collections.singletonList("https://" + wildcards + "*.com:[8080,8081]"));
+		assertThat(config.checkOrigin("https://" + host + ".org:8080")).isNull();
+		assertThat(config.checkOrigin("https://" + host + ".com:8081")).isEqualTo("https://" + host + ".com:8081");
+
+		config.setAllowedOriginPatterns(Collections.singletonList("https://" + wildcards + "*.com:[*]"));
+		assertThat(config.checkOrigin("https://" + host + ".org:8080")).isNull();
+		assertThat(config.checkOrigin("https://" + host + ".org")).isNull();
+		assertThat(config.checkOrigin("https://" + host + ".com:8080")).isEqualTo("https://" + host + ".com:8080");
+		assertThat(config.checkOrigin("https://" + host + ".com")).isEqualTo("https://" + host + ".com");
 	}
 
 	@Test
